@@ -22,8 +22,20 @@ function authorized(r:Request){if(!configured())return false;const parts=cookie(
 const attempts=new Map<string,{count:number;until:number}>();
 const loginHtml=(msg='',setup=false)=>`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GameForge HQ</title><style>body{margin:0;background:#101118;color:#f4f4f8;font:16px system-ui;display:grid;place-items:center;min-height:100vh}.login{width:min(420px,calc(100vw - 48px));box-sizing:border-box;background:#1a1d29;border:1px solid #323442;padding:32px;border-radius:20px}p{color:#b2b3c4;line-height:1.55}h1{margin:0;font-size:28px}label{display:block;margin:20px 0 8px}input,button{box-sizing:border-box;width:100%;border-radius:9px;font:inherit;padding:13px}input{background:#11131b;color:white;border:1px solid #4a4d5c}button{background:#a18af9;color:#161223;font-weight:700;border:0;margin-top:18px;cursor:pointer}.msg{color:#ffadad}.logo{color:#b7a4ff;letter-spacing:1px;font-size:12px;font-weight:700;margin-bottom:12px}</style></head><body><main class="login"><div class="logo">GAME DEVELOPMENT STUDIO</div><h1>GameForge HQ</h1>${setup?'<p>Your workspace is not configured yet. An owner must set DATABASE_URL and STUDIO_PASSWORD (12+ characters) in the hosting environment. No data is stored until setup is complete.</p>':'<p>Sign in to your private studio.</p><form method="post" action="/login"><label for="password">Studio password</label><input id="password" name="password" type="password" autocomplete="current-password" required><button>Sign in</button></form>'}${msg?'<p class="msg">'+msg+'</p>':''}</main></body></html>`;
 app.use((req,res,next)=>{
- res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'"});
- if(req.method!=='GET'&&req.method!=='HEAD'){const origin=req.get('Origin');const expected=process.env.RENDER_EXTERNAL_URL||req.protocol+'://'+req.get('host');if(origin&&origin!==expected){res.status(403).send('Cross-origin request blocked');return}}
+ res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'"});
+ if(req.method!=='GET'&&req.method!=='HEAD'){
+  const origin=req.get('Origin'),fetchSite=req.get('Sec-Fetch-Site');
+  let allowed=false;
+  if(fetchSite!=='cross-site'&&fetchSite!=='same-site'){
+   // Browsers can serialize a same-origin form's Origin as null under
+   // privacy policies. Only trust that case when Fetch Metadata independently
+   // confirms a same-origin navigation. External origins stay blocked.
+   if(origin==='null')allowed=fetchSite==='same-origin';
+   else if(!origin)allowed=!fetchSite||fetchSite==='same-origin';
+   else try{allowed=new URL(origin).origin===new URL(process.env.RENDER_EXTERNAL_URL||req.protocol+'://'+req.get('host')).origin}catch{allowed=false}
+  }
+  if(!allowed){res.status(403).send('Cross-origin request blocked. Open GameForge HQ directly and try again.');return}
+ }
  next();
 });
 app.get('/healthz',(_req,res)=>res.json({ok:true,configured:configured()}));
